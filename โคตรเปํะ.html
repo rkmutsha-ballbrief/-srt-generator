@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SRT Generator — เว้นบรรทัดเอง + เวลาอัตโนมัติ</title>
+<style>
+body{font-family:system-ui,Arial,sans-serif;background:#0f1113;color:#e6eef6;padding:20px}
+.wrap{max-width:880px;margin:0 auto}
+h1{margin:0 0 8px;font-size:20px}
+textarea,input{width:100%;padding:10px;border-radius:8px;border:1px solid #222;background:#15181b;color:inherit}
+textarea{min-height:160px;resize:vertical}
+label{font-size:13px;color:#9aa3ad;display:block;margin-bottom:6px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+button{background:#3b82f6;border:none;color:#fff;padding:10px 14px;border-radius:8px;cursor:pointer;font-weight:600}
+button.secondary{background:#2b6b8a}
+pre{white-space:pre-wrap;background:#0b0d0f;padding:12px;border-radius:8px;border:1px solid #222;max-height:360px;overflow:auto}
+.small{font-size:13px;color:#9aa3ad}
+.row{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🧩 SRT Generator — เว้นบรรทัดเอง + เวลาอัตโนมัติ</h1>
+<p class="small">เว้นบรรทัดใน textarea เอง ระบบจะตั้งเวลาอัตโนมัติ 0.5–3 วิ + gap 0.2 วิ ต่อบรรทัด</p>
+
+<label>วางสคริปต์ (เว้นบรรทัดเอง)</label>
+<textarea id="inputText" placeholder="วางสคริปต์ที่นี่..."></textarea>
+
+<div class="row">
+  <div style="flex:1; min-width:200px">
+    <label>gap ระหว่างบรรทัด (วินาที)</label>
+    <input id="gapSec" type="number" step="0.1" value="0.2" />
+  </div>
+  <div style="flex:1; min-width:200px">
+    <label>ชื่อไฟล์ก่อนดาวน์โหลด (.srt)</label>
+    <input id="fileName" type="text" placeholder="subtitles" value="subtitles"/>
+  </div>
+</div>
+
+<div class="controls">
+<button id="btnGenerate">⚡ Generate SRT</button>
+<button id="btnCopySRT" class="secondary" disabled>📋 Copy SRT (มีเวลา)</button>
+<button id="btnCopyText" class="secondary" disabled>📋 Copy Text Only</button>
+<button id="btnDownload" class="secondary" disabled>⬇️ Download .srt</button>
+<button id="btnReset" class="secondary">🔄 Reset</button>
+</div>
+
+<div class="small" id="runtimeInfo"></div>
+<h3 style="margin-top:14px">Preview</h3>
+<pre id="preview"></pre>
+</div>
+
+<script>
+const inputText = document.getElementById('inputText');
+const gapSecEl = document.getElementById('gapSec');
+const preview = document.getElementById('preview');
+const runtimeInfo = document.getElementById('runtimeInfo');
+
+let lastSRT = '';
+let lastTextOnly = '';
+
+function durationForLen(len, text){
+  let dur;
+  if(len < 25) dur = 1.0;        // <25 ตัวอักษร → 1 วิ
+  else if(len < 35) dur = 2.0;   // 25–34 → 2 วิ
+  else if(len < 45) dur = 3.0;   // 35–44 → 3 วิ
+  else if(len === 45) dur = 3.5; // 45 → 3.5 วิ
+  else if(len === 50) dur = 4.0; // 50 → 4 วิ
+  else if(len >= 60) dur = 5.0;  // 60+ → 5 วิ
+  else dur = 3.0;                // สำหรับ 46–49, 51–59
+
+  if(/\d/.test(text)) dur += 0.8; // ถ้ามีตัวเลข +0.8 วิ
+  return dur;
+}
+
+
+function toTimestamp(seconds){
+  const h = String(Math.floor(seconds/3600)).padStart(2,'0');
+  const m = String(Math.floor((seconds%3600)/60)).padStart(2,'0');
+  const s = String(Math.floor(seconds%60)).padStart(2,'0');
+  const ms = String(Math.floor((seconds%1)*1000)).padStart(3,'0');
+  return `${h}:${m}:${s},${ms}`;
+}
+
+function buildSRT(lines,gapSec){
+  let srt='',time=0;
+  lines.forEach((line,idx)=>{
+    const dur = durationForLen(line.length, line);
+    const start = toTimestamp(time);
+    const end = toTimestamp(time+dur);
+    srt += `${idx+1}\n${start} --> ${end}\n${line}\n\n`;
+    time = time + dur + gapSec;
+  });
+  return srt;
+}
+
+// UI handlers
+document.getElementById('btnGenerate').addEventListener('click',()=>{
+  const raw = inputText.value||'';
+  const gapSec = Math.max(0,parseFloat(gapSecEl.value||'0.2'));
+  const lines = raw.split(/\r?\n/).filter(Boolean);
+  runtimeInfo.textContent='กำลังประมวลผล...';
+  setTimeout(()=>{
+    const srt = buildSRT(lines,gapSec);
+    lastSRT = srt;
+    lastTextOnly = lines.join('\n');
+    preview.textContent = srt || '// ไม่มีเนื้อหา';
+    runtimeInfo.textContent = `เสร็จ — ${lines.length} บรรทัด (gap=${gapSec}s)`;
+    document.getElementById('btnCopySRT').disabled = !srt;
+    document.getElementById('btnCopyText').disabled = !lastTextOnly;
+    document.getElementById('btnDownload').disabled = !srt;
+  },10);
+});
+
+document.getElementById('btnCopySRT').addEventListener('click',async()=>{
+  if(!lastSRT) return alert('ยังไม่มี SRT ให้คัดลอก');
+  await navigator.clipboard.writeText(lastSRT);
+  alert('คัดลอก SRT (มีเวลา) ✅');
+});
+
+document.getElementById('btnCopyText').addEventListener('click',async()=>{
+  if(!lastTextOnly) return alert('ยังไม่มีข้อความให้คัดลอก');
+  await navigator.clipboard.writeText(lastTextOnly);
+  alert('คัดลอกเฉพาะข้อความ ✅');
+});
+
+document.getElementById('btnDownload').addEventListener('click',()=>{
+  if(!lastSRT) return alert('ยังไม่มี SRT ให้ดาวน์โหลด');
+  const fileName = document.getElementById('fileName').value.trim() || 'subtitles';
+  const blob = new Blob([lastSRT],{type:'text/plain;charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = fileName + '.srt';
+  a.click();
+});
+
+document.getElementById('btnReset').addEventListener('click',()=>{
+  inputText.value='';
+  preview.textContent='';
+  runtimeInfo.textContent='';
+  lastSRT = lastTextOnly = '';
+  document.getElementById('btnCopySRT').disabled = true;
+  document.getElementById('btnCopyText').disabled = true;
+  document.getElementById('btnDownload').disabled = true;
+});
+</script>
+</body>
+</html>
